@@ -1,0 +1,52 @@
+# Pipeline CI/CD de AgendaTurnos
+name: CI-CD AgendaTurnos
+# Disparadores: cambios en main y pull requests hacia main
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  # BUILD: construye la imagen Docker
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+      - name: Construir imagen
+        run: docker build -t agendaturnos:latest .
+  # TEST: depende de build; si build falla, test no continúa
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+      - name: Construir y levantar servicio
+        run: docker compose up -d --build
+      - name: Esperar y verificar página principal
+        run: |
+          sleep 5
+          curl -f http://localhost:8080 | grep -i "AgendaTurnos"
+      - name: Verificar ruta de verificación
+        run: curl -f http://localhost:8080/verificacion.html | grep -i "operativo"
+      - name: Detener contenedores
+        if: always()
+        run: docker compose down
+  # DEPLOY simulado: depende de test y SOLO se ejecuta en push a main
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+      - name: Despliegue simulado controlado
+        run: |
+          docker compose up -d --build
+          sleep 5
+          curl -f http://localhost:8080/verificacion.html
+          docker compose ps
+      - name: Finalizar limpiamente
+        if: always()
+        run: docker compose down
